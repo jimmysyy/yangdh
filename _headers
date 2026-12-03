@@ -40,6 +40,11 @@
   Cache-Control: public, max-age=31536000, immutable
   X-Content-Type-Options: nosniff
 
+# 中转页：白名单随构建变化，且文件名不带哈希，必须每次校验，不能缓存
+/go.html
+  Cache-Control: no-cache, must-revalidate
+  X-Content-Type-Options: nosniff
+
 # ── 图标与分享图 ────────────────────────────────────────────
 # 文件名不带哈希，所以给 7 天而不是 immutable
 /static/*

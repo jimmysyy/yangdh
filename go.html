@@ -1,0 +1,322 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="color-scheme" content="light dark" />
+  <!-- 中转页不该被收录；也不放 robots.txt 里 Disallow（否则爬虫看不到这条 noindex） -->
+  <meta name="robots" content="noindex, nofollow" />
+  <title>即将前往 - 几米导航</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>✦</text></svg>" />
+  <!-- 复用主站样式（长期缓存），本页自己的版式内联：中转页只在点击时加载，不进首屏 -->
+  <link rel="stylesheet" href="./style.css?v=4e7a4999af" />
+  <style>
+    body {
+      min-height: 100vh;
+      display: grid;
+      place-items: center;
+      padding: 24px 18px;
+    }
+    .gate {
+      width: 100%;
+      max-width: 440px;
+    }
+    .gate-card {
+      background: var(--bg-card);
+      border: 1px solid var(--border-card);
+      border-radius: 20px;
+      padding: 28px 24px 22px;
+      box-shadow: var(--shadow-md);
+      text-align: center;
+      animation: gateIn 0.28s var(--ease-spring) both;
+    }
+    @keyframes gateIn {
+      from { opacity: 0; transform: translateY(10px) scale(0.985); }
+      to { opacity: 1; transform: none; }
+    }
+    .gate-icon {
+      width: 58px;
+      height: 58px;
+      margin: 0 auto 12px;
+      display: grid;
+      place-items: center;
+      font-size: 28px;
+      border-radius: 16px;
+      background: rgba(0, 113, 227, 0.1);
+      background: color-mix(in srgb, var(--accent) 12%, transparent);
+    }
+    .gate-name {
+      font-size: 18px;
+      font-weight: 700;
+      letter-spacing: -0.3px;
+      margin-bottom: 4px;
+    }
+    .gate-desc {
+      font-size: 12.5px;
+      color: var(--text-secondary);
+      line-height: 1.5;
+      margin-bottom: 14px;
+    }
+    .gate-host {
+      display: inline-block;
+      font-size: 11.5px;
+      font-weight: 600;
+      color: var(--text-tertiary);
+      background: var(--border);
+      padding: 3px 9px;
+      border-radius: 999px;
+      margin-bottom: 10px;
+    }
+    .gate-note {
+      font-size: 11px;
+      line-height: 1.5;
+      color: var(--text-tertiary);
+      margin-bottom: 16px;
+    }
+    .gate-actions {
+      display: flex;
+      gap: 10px;
+      margin-bottom: 18px;
+    }
+    .gate-go,
+    .gate-back {
+      flex: 1;
+      padding: 11px 12px;
+      border-radius: 12px;
+      font-size: 13.5px;
+      font-weight: 600;
+      transition: transform 0.18s var(--ease-spring), opacity 0.18s var(--ease);
+    }
+    .gate-go {
+      background: var(--accent);
+      color: #fff;
+    }
+    .gate-back {
+      background: var(--border);
+      color: var(--text-primary);
+    }
+    .gate-go:active,
+    .gate-back:active {
+      transform: scale(0.97);
+      transition-duration: var(--dur-press);
+    }
+    .gate-block {
+      text-align: left;
+      border-top: 1px solid var(--border);
+      padding-top: 16px;
+      margin-top: 4px;
+    }
+    .gate-block h2 {
+      font-size: 13px;
+      font-weight: 700;
+      margin-bottom: 6px;
+    }
+    .gate-block p {
+      font-size: 12px;
+      line-height: 1.6;
+      color: var(--text-secondary);
+    }
+    .gate-copy {
+      margin-top: 10px;
+      width: 100%;
+      padding: 9px 12px;
+      border-radius: 10px;
+      border: 1px dashed var(--border);
+      background: transparent;
+      color: var(--text-secondary);
+      font-size: 12px;
+      cursor: pointer;
+      transition: border-color 0.18s var(--ease), color 0.18s var(--ease);
+    }
+    .gate-copy:hover {
+      border-color: var(--accent);
+      color: var(--accent);
+    }
+    .gate-copied {
+      margin-top: 6px;
+      font-size: 11px;
+      color: #10b981;
+    }
+    .gate-promo {
+      display: flex;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+    .gate-promo a {
+      flex: 1;
+      min-width: 130px;
+      text-align: center;
+      padding: 10px 12px;
+      border-radius: 10px;
+      background: var(--border);
+      font-size: 12.5px;
+      font-weight: 600;
+      transition: background 0.18s var(--ease);
+    }
+    .gate-promo a:hover {
+      background: rgba(0, 113, 227, 0.12);
+      background: color-mix(in srgb, var(--accent) 12%, transparent);
+    }
+    .gate-invalid {
+      font-size: 12.5px;
+      line-height: 1.6;
+      color: #ef4444;
+      margin-top: 12px;
+    }
+    .gate-invalid a {
+      color: var(--accent);
+      text-decoration: underline;
+    }
+    [hidden] {
+      display: none !important;
+    }
+  </style>
+</head>
+<body>
+  <main class="gate">
+    <div class="gate-card">
+      <div class="gate-icon" id="goIcon">🔗</div>
+      <h1 class="gate-name" id="goName">正在确认链接…</h1>
+      <p class="gate-desc" id="goDesc"></p>
+      <p class="gate-host" id="goHost" hidden></p>
+      <p class="gate-note">
+        即将离开 几米导航，前往上面的网站。本站仅提供网址导航，不存储任何内容。
+      </p>
+
+      <div class="gate-actions">
+        <a class="gate-go" id="goContinue" href="#" hidden>继续前往 ↗</a>
+        <a class="gate-back" href="/">← 返回导航</a>
+      </div>
+
+      <section class="gate-block" id="goAnnounceBlock" hidden>
+        <h2 id="goAnnounceTitle"></h2>
+        <p id="goAnnounceText"></p>
+        <button class="gate-copy" id="goCopy" type="button">📋 复制名称与链接，方便反馈</button>
+        <p class="gate-copied" id="goCopied" hidden>已复制，去群里粘贴即可</p>
+      </section>
+
+      <section class="gate-block gate-promo" id="goPromo" hidden>
+        <a id="goGroup" href="#" hidden>💬 加入 QQ 群</a>
+        <a id="goWeibo" href="#" hidden>📢 关注微博</a>
+      </section>
+
+      <p class="gate-invalid" id="goInvalid" hidden>
+        这个链接不在本站的收录列表里，已阻止跳转。<a href="/">返回首页</a>
+      </p>
+    </div>
+  </main>
+
+  <script>
+    window.GO = {"items":[{"u":"https://mtyy4.com/","n":"麦田影视(在线)","d":"在线播放超清电影","i":"🎬","k":0},{"u":"https://gaze.red/","n":"注视影视(在线)","d":"知名在线影视平台","i":"📺","k":1},{"u":"https://www.wbbb1.com/","n":"歪比巴卜(在线)","d":"蓝光影视在线播放","i":"🎬","k":3},{"u":"https://www.aeete.com/","n":"Auete影视(在线)","d":"蓝光影视在线播放","i":"🎬","k":4},{"u":"https://www.4kcz.com/","n":"厂长ZY(在线)","d":"在线影视播放","i":"🎬","k":5},{"u":"https://www.bttwo.top/","n":"两个BT(在线)","d":"在线影视播放","i":"🎬","k":6},{"u":"https://www.jumomo.cc/","n":"剧馍馍(在线)","d":"在线影视播放","i":"▶️","k":7},{"u":"https://z-lib.re/","n":"Zlibrary(免翻)","d":"(备用)自动寻找可用域名","i":"📚","k":19},{"u":"https://xmanhua.com/","n":"🪜X漫画","d":"日本在线漫画阅读平台","i":"📖","k":25}],"config":{"announcementTitle":"网站打不开？","announcement":"影视站、资源站的域名经常失效，这很常见。点下面的按钮复制名称和链接，发到群里，我会第一时间更新。","groupNumber":"103007375","groupUrl":"","weiboUrl":"https://weibo.com/u/8013751560","weiboLabel":"关注微博 @光影浮声","wechatId":"yyyyyjimmy"}};
+  </script>
+
+  <script>
+    "use strict";
+    (function () {
+      var data = window.GO || {};
+      var items = data.items || [];
+      var config = data.config || {};
+
+      // 白名单：把 items 里的 url 建成 Set。这是防止「开放重定向」的关键——
+      // 否则任何人都能拿本站域名做跳板（jmnav.top/go.html?u=钓鱼站）。
+      var allowed = new Set();
+      var byUrl = {};
+      var byK = {};
+      for (var i = 0; i < items.length; i++) {
+        allowed.add(items[i].u);
+        byUrl[items[i].u] = items[i];
+        byK[items[i].k] = items[i];
+      }
+
+      var raw = new URLSearchParams(location.search).get("u");
+      var target = null;
+      try {
+        var parsed = new URL(raw);
+        if (
+          (parsed.protocol === "https:" || parsed.protocol === "http:") &&
+          allowed.has(parsed.href)
+        ) {
+          target = parsed.href;
+        }
+      } catch (e) {
+        /* 非法 URL，走下面的无效分支 */
+      }
+
+      var $ = function (id) {
+        return document.getElementById(id);
+      };
+
+      if (!target) {
+        $("goName").textContent = "链接无效";
+        $("goInvalid").hidden = false;
+        $("goContinue").hidden = true;
+        return;
+      }
+
+      // k 指向"第几个链接"，能区分同一 URL 在不同分类下的不同名称；
+      // 若 k 对不上（数据刚更新过），退回按 URL 取第一条。
+      var kRaw = Number(new URLSearchParams(location.search).get("k"));
+      var meta =
+        byK[kRaw] && byK[kRaw].u === target ? byK[kRaw] : byUrl[target] || {};
+      var name = meta.n || "";
+      var url = new URL(target);
+
+      $("goIcon").textContent = meta.i || "🔗";
+      $("goName").textContent = name || url.hostname;
+      $("goDesc").textContent = meta.d || "";
+      $("goHost").textContent = url.hostname;
+      $("goHost").hidden = false;
+
+      var cont = $("goContinue");
+      cont.href = target;
+      cont.hidden = false;
+
+      // ── 公告（失效反馈指引）──
+      if (config.announcement) {
+        $("goAnnounceBlock").hidden = false;
+        $("goAnnounceTitle").textContent =
+          config.announcementTitle || "网站打不开？";
+        $("goAnnounceText").textContent = config.announcement;
+
+        $("goCopy").addEventListener("click", function () {
+          var text = (name || url.hostname) + " " + target;
+          var done = function () {
+            var tip = $("goCopied");
+            tip.hidden = false;
+            setTimeout(function () {
+              tip.hidden = true;
+            }, 2200);
+          };
+          if (navigator.clipboard && navigator.clipboard.writeText) {
+            navigator.clipboard.writeText(text).then(done, done);
+          } else {
+            done();
+          }
+        });
+      }
+
+      // ── 引流入口 ──
+      var group = $("goGroup");
+      if (config.groupNumber) {
+        group.textContent = "💬 加入 QQ 群 " + config.groupNumber;
+        group.href =
+          config.groupUrl ||
+          "https://qm.qq.com/cgi-bin/qm/qr?k=" +
+            encodeURIComponent(config.groupNumber);
+        group.hidden = false;
+      }
+      var weibo = $("goWeibo");
+      if (config.weiboUrl) {
+        weibo.textContent = "📢 " + (config.weiboLabel || "关注微博");
+        weibo.href = config.weiboUrl;
+        weibo.hidden = false;
+      }
+      if (!group.hidden || !weibo.hidden) $("goPromo").hidden = false;
+      [group, weibo].forEach(function (a) {
+        a.target = "_blank";
+        a.rel = "noopener noreferrer";
+      });
+    })();
+  </script>
+</body>
+</html>

@@ -1,7 +1,6 @@
 "use strict";
 
-// PERF.dataLoaded 是 performance.now() 读数，其 0 点即文档 timeOrigin，
-// 所以它本身就是"自导航开始"的毫秒数（旧代码拿它减 epoch 毫秒，页脚显示负数）。
+// dataLoaded 即"自导航开始"的毫秒数（旧代码减 epoch 毫秒，页脚显示负数）
 const PERF = {
   dataLoaded: null,
 };
@@ -11,6 +10,7 @@ const S = {
   searchQ: "",
   activeCat: "all",
   sidebarOpen: false,
+  linkIndex: null,
 };
 const $ = (id) => document.getElementById(id);
 const $$ = (sel) => [...document.querySelectorAll(sel)];
@@ -24,6 +24,45 @@ function esc(s) {
 function escRe(s) {
   return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
+/** 新站角标的有效天数：30 天内显示 NEW */
+const NEW_DAYS = 30;
+function isNew(link) {
+  if (!link || !link.addedAt) return false;
+  const t = Date.parse(link.addedAt);
+  if (Number.isNaN(t)) return false;
+  const days = (Date.now() - t) / 86400000;
+  return days >= 0 && days <= NEW_DAYS;
+}
+/** 链接编号，顺序须与 build.js 的 buildGateData() 一致（中转页靠它取准名称） */
+function indexLinks() {
+  const map = new Map();
+  let k = 0;
+  (S.data.categories || []).forEach((cat) => {
+    (cat.links || []).forEach((link) => {
+      if (!/^https?:\/\//i.test(String(link.url || ""))) return;
+      map.set(link, k);
+      k++;
+    });
+  });
+  S.linkIndex = map;
+}
+/** 需要走中转页的链接；go.html 会再按白名单校验一次 */
+function gateHref(url, k) {
+  const q = `u=${encodeURIComponent(url)}` + (k == null ? "" : `&k=${k}`);
+  return `./go.html?${q}`;
+}
+function linkHref(link) {
+  if (link.interstitial !== true || String(link.url).startsWith("#")) {
+    return link.url;
+  }
+  let k = link.gi;
+  if (k == null && S.linkIndex) k = S.linkIndex.get(link);
+  return gateHref(link.url, k);
+}
+/** 新站角标（没有就不输出，保持 DOM 干净） */
+function newBadge(link) {
+  return isNew(link) ? ' <span class="card-new">NEW</span>' : "";
+}
 function hi(text, q) {
   return esc(text).replace(
     new RegExp(`(${escRe(q)})`, "gi"),
@@ -31,7 +70,7 @@ function hi(text, q) {
   );
 }
 function loadData() {
-  // 数据已由 tools/update-data.js 内嵌，运行时不再发请求
+  // 数据已内嵌，运行时不再请求
   if (!window.NAV_DATA) {
     console.error("[Navigator] 未找到 window.NAV_DATA");
     showError();
@@ -55,7 +94,7 @@ function showError() {
 }
 function initSite() {
   const { site, categories } = S.data;
-  // 不覆盖 <title>：静态标题关键词更全，改由 index.html 统一维护。
+  // 不覆盖 <title>（静态标题关键词更全）
   $("heroTitle").innerHTML = `欢迎来到 <span>${esc(site.title)}</span>`;
   $("heroSub").textContent = site.subtitle;
   $("logoIcon").textContent = site.logo;
@@ -66,9 +105,11 @@ function initSite() {
   } else {
     footerInfo.innerHTML = `由 <strong>${esc(site.title)}</strong> 强力驱动`;
   }
+  indexLinks();
   buildSidebar(categories);
   buildCategories(categories);
   applyCatFromUrl(categories);
+  renderAnnounce();
   checkNotifications();
 }
 function buildSidebar(cats) {
@@ -116,23 +157,40 @@ function selectCat(id, opts) {
       }
     }
   }
-  S.activeCat = id;
-  clearSearch();
-  $$(".sidebar-item").forEach((el) =>
-    el.classList.toggle("active", el.dataset.id === id),
-  );
-  $$(".cat-section").forEach((el) => {
-    el.style.display = id === "all" || el.dataset.id === id ? "" : "none";
-  });
-  if (!instant) syncCatToUrl(id);
-  window.scrollTo({ top: 0, behavior: instant || prefersReducedMotion() ? "auto" : "smooth" });
+  const apply = () => {
+    S.activeCat = id;
+    clearSearch();
+    $$(".sidebar-item").forEach((el) =>
+      el.classList.toggle("active", el.dataset.id === id),
+    );
+    $$(".cat-section").forEach((el) => {
+      el.style.display = id === "all" || el.dataset.id === id ? "" : "none";
+    });
+    if (!instant) syncCatToUrl(id);
+    // 快照期间必须即时滚动
+    window.scrollTo({ top: 0, behavior: "auto" });
+  };
+
+  // 支持时做淡出/滑入；不支持或要求减少动效则原样即时切换
+  if (!instant && !prefersReducedMotion() && document.startViewTransition) {
+    try {
+      document.startViewTransition(apply);
+      return;
+    } catch (e) {
+      /* 降级到下面的普通路径 */
+    }
+  }
+  apply();
+  if (!instant && !prefersReducedMotion()) {
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  }
 }
 
 function prefersReducedMotion() {
   return matchMedia("(prefers-reduced-motion: reduce)").matches;
 }
 
-/** 只增删 cat 参数，其它查询参数（如 utm_source）原样保留 */
+/** 只增删 cat，其它参数保留 */
 function syncCatToUrl(id) {
   const params = new URLSearchParams(location.search);
   if (id === "all") params.delete("cat");
@@ -141,11 +199,11 @@ function syncCatToUrl(id) {
   try {
     history.replaceState(null, "", location.pathname + (qs ? "?" + qs : ""));
   } catch (e) {
-    /* file:// 下 replaceState 可能抛错 */
+    /* file:// 下可能抛错 */
   }
 }
 
-/** 读取 ?cat=<分类id>；无效值只清掉该参数，不动 URL 上的其它内容 */
+/** 读取 ?cat=；无效值只清该参数 */
 function applyCatFromUrl(cats) {
   const wanted = new URLSearchParams(location.search).get("cat");
   const valid = wanted && cats.some((c) => c.id === wanted);
@@ -193,6 +251,8 @@ function buildCategories(cats) {
     const sec = document.createElement("section");
     sec.className = "cat-section";
     sec.dataset.id = cat.id;
+    // 卡片、推荐框、图标底色都靠这个变量取色
+    if (cat.color) sec.style.setProperty("--cat", cat.color);
     if (ci < ANIM_LIMIT) sec.style.animationDelay = `${ci * 0.07}s`;
     else sec.style.animation = "none";
     sec.innerHTML = ` <div class="cat-header"> <div class="cat-icon-wrap" style="background:${cat.color}22;">${cat.icon}</div> <h2 class="cat-name">${esc(cat.name)}</h2> <span class="cat-count">${isLocked ? "🔒 已加密" : cat.links.length + " 个链接"}</span> </div> <div class="links-grid" id="g-${cat.id}"></div>`;
@@ -208,13 +268,14 @@ function buildCategories(cats) {
     } else {
       cat.links.forEach((link, li) => {
         const a = document.createElement("a");
-        a.className = "link-card";
+        a.className =
+          "link-card" + (link.featured === true ? " is-featured" : "");
         a.target = "_blank";
         a.rel = "noopener noreferrer";
         if (li < ANIM_LIMIT) a.style.animationDelay = `${li * 0.04}s`;
         else a.style.animation = "none";
         a.setAttribute("aria-label", `${link.name}— ${link.desc}`);
-        a.innerHTML = ` <span class="card-emoji">${link.icon}</span> <div class="card-name">${esc(link.name)}</div> <div class="card-desc">${esc(link.desc)}</div> <div class="card-arrow">前往访问 →</div>`;
+        a.innerHTML = ` <span class="card-emoji">${link.icon}</span> <div class="card-name">${esc(link.name)}${newBadge(link)}</div> <div class="card-desc">${esc(link.desc)}</div> <div class="card-arrow">前往访问 →</div>`;
         if (link.url === "#history") {
           a.href = "#";
           a.addEventListener("click", (e) => {
@@ -228,7 +289,7 @@ function buildCategories(cats) {
             openModal(link.name, link.url);
           });
         } else {
-          a.href = link.url;
+          a.href = linkHref(link);
         }
         grid.appendChild(a);
       });
@@ -255,7 +316,12 @@ function doSearch(q) {
     if (isLocked) return;
     cat.links.forEach((link) => {
       if (`${link.name}${link.desc}${cat.name}`.toLowerCase().includes(q))
-        results.push({ ...link, catName: cat.name, catColor: cat.color });
+        results.push({
+          ...link,
+          catName: cat.name,
+          catColor: cat.color,
+          gi: S.linkIndex ? S.linkIndex.get(link) : undefined,
+        });
     });
   });
   $("catContainer").style.display = "none";
@@ -268,11 +334,11 @@ function doSearch(q) {
   el.innerHTML = ` <p class="result-count">找到 <strong>${results.length}</strong> 个与 "<strong>${esc(q)}</strong>" 相关的结果</p> <div id="searchGrid" class="links-grid"> ${results
     .map(
       (r, i) =>
-        ` <a class="link-card search-result-card" data-index="${i}"${
-          i < ANIM_LIMIT
-            ? ` style="animation-delay:${i * 0.03}s"`
-            : ` style="animation:none"`
-        }> <span class="card-emoji">${r.icon}</span> <div class="card-name">${hi(r.name, q)}</div> <div class="card-desc">${hi(r.desc, q)}</div> <div class="card-arrow" style="color:${r.catColor}">${esc(r.catName)}→</div> </a>`,
+        ` <a class="link-card search-result-card${
+          r.featured === true ? " is-featured" : ""
+        }" data-index="${i}" style="--cat:${esc(r.catColor || "")};${
+          i < ANIM_LIMIT ? `animation-delay:${i * 0.03}s` : "animation:none"
+        }"> <span class="card-emoji">${r.icon}</span> <div class="card-name">${hi(r.name, q)}${newBadge(r)}</div> <div class="card-desc">${hi(r.desc, q)}</div> <div class="card-arrow" style="color:${r.catColor}">${esc(r.catName)}→</div> </a>`,
     )
     .join("")}</div>`;
   $$(".search-result-card").forEach((el) => {
@@ -285,7 +351,7 @@ function doSearch(q) {
       });
     } else {
       // 保持原生 <a>：Ctrl/⌘+点击、中键仍然可用
-      el.href = result.url;
+      el.href = linkHref(result);
       el.target = "_blank";
       el.rel = "noopener noreferrer";
     }
@@ -470,6 +536,34 @@ function closeHistoryModal() {
   $("historyModal").classList.remove("show");
   document.body.style.overflow = "";
 }
+function renderAnnounce() {
+  const bar = $("announceBar");
+  if (!bar) return;
+  // 公告条内容由 tools/build.js 在构建时静态写入 index.html（零 CLS）。
+  // 这里只负责绑定关闭与「查看全部」，不再重复一套渲染逻辑。
+  if (!bar.querySelector(".announce-body")) {
+    bar.style.display = "none";
+    return;
+  }
+  const close = bar.querySelector(".announce-close");
+  if (close) {
+    close.addEventListener("click", () => {
+      try {
+        sessionStorage.setItem("nav-announce-off", "1");
+      } catch (e) {
+        /* 隐私模式下 sessionStorage 可能不可用 */
+      }
+      document.documentElement.setAttribute("data-announce", "off");
+    });
+  }
+  const more = bar.querySelector(".announce-more");
+  if (more) {
+    more.addEventListener("click", (e) => {
+      e.preventDefault();
+      openHistoryModal();
+    });
+  }
+}
 function checkNotifications() {
   const notifs = S.data.notifications || [];
   if (!notifs.length) return;
@@ -637,7 +731,7 @@ function bindEvents() {
     if (e.key === "Enter") verifyPassword();
   });
 
-  // Esc 统一处理：合并原先 4 份 keydown，只关当前真正打开的那个
+  // Esc：只关当前打开的那个
   document.addEventListener("keydown", (e) => {
     if (e.key !== "Escape") return;
     if (isOpen("passwordModal")) return closePasswordModal();
