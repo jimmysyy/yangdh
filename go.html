@@ -9,7 +9,7 @@
   <title>即将前往 - 几米导航</title>
   <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>✦</text></svg>" />
   <!-- 复用主站样式（长期缓存），本页自己的版式内联：中转页只在点击时加载，不进首屏 -->
-  <link rel="stylesheet" href="./style.css?v=4e7a4999af" />
+  <link rel="stylesheet" href="./style.css?v=7b00e18061" />
   <style>
     body {
       min-height: 100vh;
@@ -130,12 +130,15 @@
     }
     .gate-copy:hover {
       border-color: var(--accent);
-      color: var(--accent);
+      color: var(--accent-text);
     }
     .gate-copied {
       margin-top: 6px;
       font-size: 11px;
-      color: #10b981;
+      color: var(--load-super-fg);
+    }
+    .gate-copied.is-error {
+      color: var(--load-very-slow-fg);
     }
     .gate-promo {
       display: flex;
@@ -160,11 +163,11 @@
     .gate-invalid {
       font-size: 12.5px;
       line-height: 1.6;
-      color: #ef4444;
+      color: var(--load-very-slow-fg);
       margin-top: 12px;
     }
     .gate-invalid a {
-      color: var(--accent);
+      color: var(--accent-text);
       text-decoration: underline;
     }
     [hidden] {
@@ -278,19 +281,59 @@
           config.announcementTitle || "网站打不开？";
         $("goAnnounceText").textContent = config.announcement;
 
+        var copiedTimer = null;
+        var showCopyTip = function (message, isError) {
+          var tip = $("goCopied");
+          if (!tip) return;
+          tip.textContent = message;
+          tip.hidden = false;
+          tip.classList.toggle("is-error", !!isError);
+          clearTimeout(copiedTimer);
+          copiedTimer = setTimeout(function () {
+            tip.hidden = true;
+          }, 2200);
+        };
+        // Clipboard API 不可用或被拒绝时的兜底：临时 textarea + execCommand
+        var fallbackCopy = function (text) {
+          var ta = document.createElement("textarea");
+          ta.value = text;
+          ta.setAttribute("readonly", "");
+          ta.style.position = "fixed";
+          ta.style.top = "-9999px";
+          ta.style.opacity = "0";
+          document.body.appendChild(ta);
+          ta.select();
+          var ok = false;
+          try {
+            ok = document.execCommand("copy");
+          } catch (e) {
+            ok = false;
+          }
+          document.body.removeChild(ta);
+          return ok;
+        };
+        var copyFailed = function () {
+          showCopyTip("复制失败，请手动选择上方名称和链接", true);
+        };
         $("goCopy").addEventListener("click", function () {
           var text = (name || url.hostname) + " " + target;
           var done = function () {
-            var tip = $("goCopied");
-            tip.hidden = false;
-            setTimeout(function () {
-              tip.hidden = true;
-            }, 2200);
+            showCopyTip("已复制，去群里粘贴即可", false);
           };
           if (navigator.clipboard && navigator.clipboard.writeText) {
-            navigator.clipboard.writeText(text).then(done, done);
-          } else {
+            try {
+              navigator.clipboard.writeText(text).then(done, function () {
+                if (fallbackCopy(text)) done();
+                else copyFailed();
+              });
+            } catch (e) {
+              if (fallbackCopy(text)) done();
+              else copyFailed();
+            }
+          } else if (fallbackCopy(text)) {
             done();
+          } else {
+            copyFailed();
           }
         });
       }

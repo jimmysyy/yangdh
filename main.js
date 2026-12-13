@@ -4,9 +4,40 @@
 const PERF = {
   dataLoaded: null,
 };
+// 存储读写一律走这里：隐私模式 / 配额满 / 被浏览器禁用时只降级，不让整页崩掉
+function storageGet(key) {
+  try {
+    return localStorage.getItem(key);
+  } catch (e) {
+    return null;
+  }
+}
+function storageSet(key, value) {
+  try {
+    localStorage.setItem(key, value);
+    return true;
+  } catch (e) {
+    return false;
+  }
+}
+function parseArray(raw) {
+  try {
+    const value = JSON.parse(raw || "[]");
+    return Array.isArray(value) ? value : [];
+  } catch (e) {
+    return [];
+  }
+}
+function getVerifiedCats() {
+  return parseArray(storageGet("nav-verified-cats"));
+}
+function readTheme() {
+  const t = storageGet("nav-theme");
+  return t === "dark" || t === "light" || t === "auto" ? t : "auto";
+}
 const S = {
   data: null,
-  theme: localStorage.getItem("nav-theme") || "auto",
+  theme: readTheme(),
   searchQ: "",
   activeCat: "all",
   sidebarOpen: false,
@@ -99,6 +130,8 @@ function initSite() {
   $("heroSub").textContent = site.subtitle;
   $("logoIcon").textContent = site.logo;
   $("logoText").textContent = site.title;
+  const logoLink = document.querySelector(".navbar-logo");
+  if (logoLink) logoLink.setAttribute("aria-label", `${site.title} 首页`);
   const footerInfo = $("footerInfo");
   if (site.footer) {
     footerInfo.innerHTML = site.footer;
@@ -115,6 +148,7 @@ function initSite() {
 function buildSidebar(cats) {
   const nav = $("sidebarNav");
   const total = cats.reduce((n, c) => n + c.links.length, 0);
+  const verifiedCats = getVerifiedCats();
   nav.innerHTML = "";
   [
     { id: "all", name: "全部", icon: "🏠", count: total },
@@ -126,21 +160,22 @@ function buildSidebar(cats) {
       password: c.password,
     })),
   ].forEach((item, i) => {
-    const li = document.createElement("li");
-    li.className = "sidebar-item" + (i === 0 ? " active" : "");
-    li.dataset.id = item.id;
+    const btn = document.createElement("button");
+    const isActive = i === 0;
+    btn.type = "button";
+    btn.className = "sidebar-item" + (isActive ? " active" : "");
+    btn.dataset.id = item.id;
+    btn.setAttribute("aria-current", isActive ? "true" : "false");
     const isVerified = item.password
-      ? JSON.parse(localStorage.getItem("nav-verified-cats") || "[]").includes(
-          item.id,
-        )
+      ? verifiedCats.includes(item.id)
       : true;
     const lockIcon = item.password && !isVerified ? " 🔒" : "";
-    li.innerHTML = ` <span class="sidebar-item-icon">${item.icon}</span> <span>${esc(item.name)}${lockIcon}</span> <span class="sidebar-item-count">${item.count}</span>`;
-    li.addEventListener("click", () => {
+    btn.innerHTML = ` <span class="sidebar-item-icon">${item.icon}</span> <span>${esc(item.name)}${lockIcon}</span> <span class="sidebar-item-count">${item.count}</span>`;
+    btn.addEventListener("click", () => {
       selectCat(item.id);
       closeSidebar();
     });
-    nav.appendChild(li);
+    nav.appendChild(btn);
   });
 }
 function selectCat(id, opts) {
@@ -148,10 +183,7 @@ function selectCat(id, opts) {
   if (id !== "all") {
     const cat = S.data.categories.find((c) => c.id === id);
     if (cat && cat.password) {
-      const verifiedCats = JSON.parse(
-        localStorage.getItem("nav-verified-cats") || "[]",
-      );
-      if (!verifiedCats.includes(id)) {
+      if (!getVerifiedCats().includes(id)) {
         openPasswordModal(id);
         return;
       }
@@ -160,9 +192,11 @@ function selectCat(id, opts) {
   const apply = () => {
     S.activeCat = id;
     clearSearch();
-    $$(".sidebar-item").forEach((el) =>
-      el.classList.toggle("active", el.dataset.id === id),
-    );
+    $$(".sidebar-item").forEach((el) => {
+      const active = el.dataset.id === id;
+      el.classList.toggle("active", active);
+      el.setAttribute("aria-current", active ? "true" : "false");
+    });
     $$(".cat-section").forEach((el) => {
       el.style.display = id === "all" || el.dataset.id === id ? "" : "none";
     });
@@ -241,11 +275,9 @@ const ANIM_LIMIT = 8;
 function buildCategories(cats) {
   $$(".skeleton-grid").forEach((el) => el.remove());
   const cont = $("catContainer");
+  const verifiedCats = getVerifiedCats();
   cats.forEach((cat, ci) => {
     const needsPassword = cat.password;
-    const verifiedCats = JSON.parse(
-      localStorage.getItem("nav-verified-cats") || "[]",
-    );
     const isVerified = verifiedCats.includes(cat.id);
     const isLocked = needsPassword && !isVerified;
     const sec = document.createElement("section");
@@ -274,7 +306,6 @@ function buildCategories(cats) {
         a.rel = "noopener noreferrer";
         if (li < ANIM_LIMIT) a.style.animationDelay = `${li * 0.04}s`;
         else a.style.animation = "none";
-        a.setAttribute("aria-label", `${link.name}— ${link.desc}`);
         a.innerHTML = ` <span class="card-emoji">${link.icon}</span> <div class="card-name">${esc(link.name)}${newBadge(link)}</div> <div class="card-desc">${esc(link.desc)}</div> <div class="card-arrow">前往访问 →</div>`;
         if (link.url === "#history") {
           a.href = "#";
@@ -308,9 +339,7 @@ function handleSearch(q) {
 }
 function doSearch(q) {
   const results = [];
-  const verifiedCats = JSON.parse(
-    localStorage.getItem("nav-verified-cats") || "[]",
-  );
+  const verifiedCats = getVerifiedCats();
   S.data.categories.forEach((cat) => {
     const isLocked = cat.password && !verifiedCats.includes(cat.id);
     if (isLocked) return;
@@ -367,9 +396,9 @@ function clearSearch() {
   sr.innerHTML = "";
   $("catContainer").style.display = "block";
 }
-function applyTheme(t) {
+function applyTheme(t, persist) {
   S.theme = t;
-  localStorage.setItem("nav-theme", t);
+  if (persist) storageSet("nav-theme", t);
   t === "auto"
     ? document.documentElement.removeAttribute("data-theme")
     : document.documentElement.setAttribute("data-theme", t);
@@ -382,7 +411,7 @@ function toggleTheme() {
   const dark =
     S.theme === "dark" ||
     (S.theme === "auto" && matchMedia("(prefers-color-scheme: dark)").matches);
-  applyTheme(dark ? "light" : "dark");
+  applyTheme(dark ? "light" : "dark", true);
 }
 function openSidebar() {
   S.sidebarOpen = true;
@@ -400,8 +429,29 @@ function closeSidebar() {
   $("hamburger").setAttribute("aria-expanded", "false");
   document.body.style.overflow = "";
 }
+// 弹窗打开时记住触发元素，关闭后把焦点还回去
+let dialogReturnFocus = null;
+function rememberDialogFocus() {
+  if (dialogReturnFocus == null) dialogReturnFocus = document.activeElement;
+}
+function restoreDialogFocus() {
+  const el = dialogReturnFocus;
+  dialogReturnFocus = null;
+  if (el && typeof el.focus === "function") {
+    try {
+      el.focus();
+    } catch (e) {
+      /* 元素可能已经被移除 */
+    }
+  }
+}
+function focusDialogClose(id) {
+  const el = $(id);
+  if (el) el.focus();
+}
 function openModal(linkName, linkUrl) {
   if (S.sidebarOpen) closeSidebar();
+  rememberDialogFocus();
   const config = S.data.wechatConfig || {};
   $("modalTitle").textContent = config.title || "订阅公众号";
   $("modalDesc").textContent = config.description || "关注我们的公众号";
@@ -428,24 +478,23 @@ function openModal(linkName, linkUrl) {
   $("modalOverlay").classList.add("show");
   $("modal").classList.add("show");
   document.body.style.overflow = "hidden";
+  focusDialogClose("modalClose");
 }
 function closeModal() {
   $("modalOverlay").classList.remove("show");
   $("modal").classList.remove("show");
   document.body.style.overflow = "";
+  restoreDialogFocus();
 }
 function getSeenNotifs() {
-  try {
-    return JSON.parse(localStorage.getItem("nav-seen-notifs") || "[]");
-  } catch (e) {
-    return [];
-  }
+  return parseArray(storageGet("nav-seen-notifs"));
 }
 function markAllNotifsSeen() {
   const notifs = S.data.notifications || [];
   const ids = notifs.map((n) => n.id);
-  localStorage.setItem("nav-seen-notifs", JSON.stringify(ids));
-  updateNotifBadge();
+  if (storageSet("nav-seen-notifs", JSON.stringify(ids))) {
+    updateNotifBadge();
+  }
 }
 function getUnseenCount() {
   const notifs = S.data.notifications || [];
@@ -455,20 +504,26 @@ function getUnseenCount() {
 function updateNotifBadge() {
   const count = getUnseenCount();
   const badge = $("notifBadge");
-  if (!badge) return;
+  const icon = $("notifIcon");
+  const bell = $("notifBell");
   if (count > 0) {
-    badge.textContent = count > 99 ? "99+" : count;
-    badge.style.display = "flex";
-    $("notifBell").textContent = "🔔";
+    if (badge) {
+      badge.textContent = count > 99 ? "99+" : count;
+      badge.style.display = "flex";
+    }
+    if (icon) icon.textContent = "🔔";
+    if (bell) bell.setAttribute("aria-label", `网站更新通知，${count} 条未读`);
   } else {
-    badge.style.display = "none";
-    $("notifBell").textContent = "🔕";
+    if (badge) badge.style.display = "none";
+    if (icon) icon.textContent = "🔕";
+    if (bell) bell.setAttribute("aria-label", "网站更新通知，无未读");
   }
 }
 function openNotifModal() {
   if (S.sidebarOpen) closeSidebar();
   const notifs = S.data.notifications || [];
   if (!notifs.length) return;
+  rememberDialogFocus();
   const body = $("notifModalBody");
   body.innerHTML = `<ul class="notif-list">${notifs
     .map((n) => {
@@ -479,20 +534,24 @@ function openNotifModal() {
   $("notifOverlay").classList.add("show");
   $("notifModal").classList.add("show");
   document.body.style.overflow = "hidden";
+  focusDialogClose("notifModalClose");
 }
 function closeNotifModal() {
   markAllNotifsSeen();
   $("notifOverlay").classList.remove("show");
   $("notifModal").classList.remove("show");
   document.body.style.overflow = "";
+  restoreDialogFocus();
 }
 let historyTimelineBuilt = false;
 function openHistoryModal() {
   if (S.sidebarOpen) closeSidebar();
+  rememberDialogFocus();
   // 历史面板骨架已内嵌，不再运行时 fetch
   $("historyOverlay").classList.add("show");
   $("historyModal").classList.add("show");
   document.body.style.overflow = "hidden";
+  focusDialogClose("historyModalClose");
   if (!historyTimelineBuilt) buildHistoryTimeline();
 }
 function buildHistoryTimeline() {
@@ -501,7 +560,7 @@ function buildHistoryTimeline() {
   let addCount = 0, removeCount = 0, catCount = 0;
   timelineData.forEach(function(e) {
     if (e.type === "category") catCount++;
-    e.changes.forEach(function(c) {
+    (e.changes || []).forEach(function(c) {
       if (c.type === "add") addCount += c.items.length;
       else if (c.type === "remove") removeCount += c.items.length;
     });
@@ -520,7 +579,7 @@ function buildHistoryTimeline() {
     item.style.animationDelay = (i * 0.06) + "s";
     var typeLabel = event.type === "category" ? "分类调整" : "网址更新";
     var typeIcon = event.type === "category" ? "📂" : "🔄";
-    var changesHtml = event.changes.map(function(c) {
+    var changesHtml = (event.changes || []).map(function(c) {
       var cls = c.type === "add" ? "chg-add" : c.type === "remove" ? "chg-remove" : c.type === "move" ? "chg-move" : "chg-tag";
       var text = c.type === "add" ? "新增" : c.type === "remove" ? "移除" : c.type === "move" ? "移动" : "调整";
       var icon = c.type === "add" ? "➕" : c.type === "remove" ? "➖" : c.type === "move" ? "📦" : "🏷️";
@@ -535,6 +594,7 @@ function closeHistoryModal() {
   $("historyOverlay").classList.remove("show");
   $("historyModal").classList.remove("show");
   document.body.style.overflow = "";
+  restoreDialogFocus();
 }
 function renderAnnounce() {
   const bar = $("announceBar");
@@ -573,6 +633,7 @@ function checkNotifications() {
 let S_pendingPasswordCatId = null;
 function openPasswordModal(catId) {
   if (S.sidebarOpen) closeSidebar();
+  rememberDialogFocus();
   S_pendingPasswordCatId = catId;
   const config = S.data.passwordConfig || {};
   const cat = S.data.categories.find((c) => c.id === catId);
@@ -595,7 +656,13 @@ function closePasswordModal() {
   $("passwordModalOverlay").classList.remove("show");
   $("passwordModal").classList.remove("show");
   document.body.style.overflow = "";
+  // 从 ?cat=<加密分类> 深链进来但没解锁就关闭时，把 URL 恢复到与实际视图一致的“全部”
+  if (S_pendingPasswordCatId) {
+    const params = new URLSearchParams(location.search);
+    if (params.get("cat") === S_pendingPasswordCatId) syncCatToUrl("all");
+  }
   S_pendingPasswordCatId = null;
+  restoreDialogFocus();
 }
 function verifyPassword() {
   const inputPassword = $("passwordInput").value.trim();
@@ -605,12 +672,13 @@ function verifyPassword() {
   }
   const cat = S.data.categories.find((c) => c.id === S_pendingPasswordCatId);
   if (cat && cat.password === inputPassword) {
-    const verifiedCats = JSON.parse(
-      localStorage.getItem("nav-verified-cats") || "[]",
-    );
+    const verifiedCats = getVerifiedCats();
     if (!verifiedCats.includes(S_pendingPasswordCatId)) {
       verifiedCats.push(S_pendingPasswordCatId);
-      localStorage.setItem("nav-verified-cats", JSON.stringify(verifiedCats));
+      if (!storageSet("nav-verified-cats", JSON.stringify(verifiedCats))) {
+        showPasswordError("浏览器存储不可用，暂时无法保存解锁状态");
+        return;
+      }
     }
     showPasswordSuccess("验证成功，正在加载...");
     setTimeout(() => {
@@ -738,6 +806,34 @@ function bindEvents() {
     if (isOpen("notifModal")) return closeNotifModal();
     if (isOpen("historyModal")) return closeHistoryModal();
     if (isOpen("modal")) return closeModal();
+    if (S.sidebarOpen) return closeSidebar();
+  });
+
+  // Tab 焦点陷阱：弹窗打开时，焦点不要跑到背后的页面上
+  document.addEventListener("keydown", (e) => {
+    if (e.key !== "Tab") return;
+    const modal = $$(".modal.show")[0];
+    if (!modal) return;
+    const focusables = [
+      ...modal.querySelectorAll(
+        'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
+      ),
+    ].filter((el) => !el.getClientRects || el.getClientRects().length);
+    if (!focusables.length) return;
+    const first = focusables[0];
+    const last = focusables[focusables.length - 1];
+    if (!modal.contains(document.activeElement)) {
+      e.preventDefault();
+      first.focus();
+      return;
+    }
+    if (e.shiftKey && document.activeElement === first) {
+      e.preventDefault();
+      last.focus();
+    } else if (!e.shiftKey && document.activeElement === last) {
+      e.preventDefault();
+      first.focus();
+    }
   });
 
   // 前进/后退时与地址栏 ?cat= 保持同步
